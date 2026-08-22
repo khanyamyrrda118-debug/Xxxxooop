@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Digital Clock — Time Zones</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#38bdf8;--muted:#9ca3af;color-scheme:dark}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:linear-gradient(180deg,#071028 0%, #071a2b 100%);display:flex;align-items:center;justify-content:center;padding:24px;color:#e6eef8}
+    .wrap{width:100%;max-width:980px}
+    header{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+    .controls{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+    .card{background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.04);padding:12px;border-radius:10px}
+    select,input[type=text]{background:transparent;border:1px solid rgba(255,255,255,0.06);color:inherit;padding:8px;border-radius:8px}
+    button{background:var(--accent);color:#052023;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    .clocks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+    .clock{padding:12px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));display:flex;flex-direction:column;gap:6px}
+    .tz-name{font-weight:600}
+    .time{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:28px}
+    .date{color:var(--muted);font-size:13px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    .small{font-size:12px;color:var(--muted)}
+    .flex{display:flex;gap:8px;align-items:center}
+    .zones-list{display:flex;gap:8px;flex-wrap:wrap}
+    .chip{padding:6px 8px;background:rgba(255,255,255,0.02);border-radius:999px;border:1px solid rgba(255,255,255,0.03);cursor:pointer}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Digital Clock — Multiple Time Zones</h1>
+        <p class="lead">Displays the current time in several time zones and updates live.</p>
+      </div>
+    </header>
+
+    <div class="controls card">
+      <div class="flex" style="align-items:center;justify-content:space-between">
+        <div style="display:flex;gap:10px;align-items:center">
+          <label for="tz-select" class="small">Add a timezone</label>
+          <select id="tz-select" aria-label="Choose a timezone">
+            <option value="">— choose —</option>
+            <option value="local">Local (your browser timezone)</option>
+            <option value="UTC">UTC</option>
+            <option value="America/New_York">America/New_York</option>
+            <option value="America/Los_Angeles">America/Los_Angeles</option>
+            <option value="Europe/London">Europe/London</option>
+            <option value="Europe/Paris">Europe/Paris</option>
+            <option value="Asia/Tokyo">Asia/Tokyo</option>
+            <option value="Asia/Shanghai">Asia/Shanghai</option>
+            <option value="Australia/Sydney">Australia/Sydney</option>
+          </select>
+          <input id="custom-tz" type="text" placeholder="IANA timezone (e.g. Pacific/Auckland)" />
+          <button id="add-btn">Add</button>
+        </div>
+        <div class="small">Detected timezone: <span id="detected-tz"></span></div>
+      </div>
+
+      <div style="margin-top:10px">
+        <div class="small">Active zones</div>
+        <div id="zones" class="zones-list" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <main>
+      <div class="clocks" id="clocks"></div>
+    </main>
+
+    <footer>
+      <div class="small">Tip: add any valid IANA timezone name. Clocks update every second.</div>
+    </footer>
+  </div>
+
+  <script>
+    // Default zones
+    const defaultZones = [
+      'local',
+      'UTC',
+      'America/New_York',
+      'Europe/London',
+      'Asia/Tokyo'
+    ];
+
+    const zonesEl = document.getElementById('zones');
+    const clocksEl = document.getElementById('clocks');
+    const tzSelect = document.getElementById('tz-select');
+    const customTz = document.getElementById('custom-tz');
+    const addBtn = document.getElementById('add-btn');
+    const detectedTzEl = document.getElementById('detected-tz');
+
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
+    detectedTzEl.textContent = detected;
+
+    let activeZones = new Set(defaultZones);
+
+    function humanLabel(zone){
+      if(zone === 'local') return `Local (${detected})`;
+      return zone;
+    }
+
+    function renderZones(){
+      zonesEl.innerHTML = '';
+      Array.from(activeZones).forEach(zone => {
+        const chip = document.createElement('button');
+        chip.className = 'chip';
+        chip.type = 'button';
+        chip.textContent = humanLabel(zone);
+        chip.title = 'Click to remove';
+        chip.addEventListener('click', ()=>{
+          activeZones.delete(zone);
+          renderZones();
+          renderClocks();
+        });
+        zonesEl.appendChild(chip);
+      });
+    }
+
+    function formatForZone(date, zone){
+      if(zone === 'local'){
+        return {
+          time: date.toLocaleTimeString(undefined, {hour:'2-digit',minute:'2-digit',second:'2-digit'}),
+          date: date.toLocaleDateString()
+        }
+      }
+      try{
+        const optsTime = {timeZone: zone, hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false};
+        const optsDate = {timeZone: zone, weekday:'short',year:'numeric',month:'short',day:'numeric'};
+        const time = new Intl.DateTimeFormat(undefined, optsTime).format(date);
+        const dateStr = new Intl.DateTimeFormat(undefined, optsDate).format(date);
+        return {time, date: dateStr};
+      }catch(e){
+        return {time: 'Invalid TZ', date: ''};
+      }
+    }
+
+    function renderClocks(){
+      clocksEl.innerHTML = '';
+      Array.from(activeZones).forEach(zone => {
+        const card = document.createElement('section');
+        card.className = 'clock card';
+        card.setAttribute('data-zone', zone);
+
+        const name = document.createElement('div');
+        name.className = 'tz-name';
+        name.textContent = humanLabel(zone);
+
+        const timeEl = document.createElement('div');
+        timeEl.className = 'time';
+        timeEl.textContent = '--:--:--';
+
+        const dateEl = document.createElement('div');
+        dateEl.className = 'date';
+        dateEl.textContent = '';
+
+        card.appendChild(name);
+        card.appendChild(timeEl);
+        card.appendChild(dateEl);
+
+        clocksEl.appendChild(card);
+      });
+      updateClocks();
+    }
+
+    function updateClocks(){
+      const now = new Date();
+      document.querySelectorAll('.clock').forEach(card => {
+        const zone = card.getAttribute('data-zone');
+        const out = formatForZone(now, zone);
+        card.querySelector('.time').textContent = out.time;
+        card.querySelector('.date').textContent = out.date;
+      });
+    }
+
+    // Add zone action
+    addBtn.addEventListener('click', ()=>{
+      const chosen = tzSelect.value.trim();
+      const custom = customTz.value.trim();
+      let zone = chosen || custom;
+      if(!zone) return;
+      if(zone.toLowerCase() === 'local') zone = 'local';
+      activeZones.add(zone);
+      renderZones();
+      renderClocks();
+      customTz.value = '';
+      tzSelect.value = '';
+    });
+
+    // Also allow Enter in custom input
+    customTz.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){
+        addBtn.click();
+      }
+    });
+
+    // Start
+    renderZones();
+    renderClocks();
+    setInterval(updateClocks, 1000);
+
+    // Expose for debugging
+    window._digitalClock = {activeZones};
+  </script>
+</body>
+</html>
